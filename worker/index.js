@@ -10,6 +10,8 @@
 const DIR = "content/articoli";
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const KEYS = ["title", "meta_title", "description", "tag", "date", "cta_title", "cta_text"];
+const IMG_DIR = "static/img/articoli";
+const MAX_IMG = 2.5 * 1024 * 1024; // il pannello riduce già le foto: di solito sono 150–500 KB
 const LIMITS = { title: 200, meta_title: 200, description: 400, tag: 60, cta_title: 200, cta_text: 800, body: 60000 };
 
 const json = (data, status = 200) =>
@@ -131,6 +133,29 @@ async function saveArticle(env, slug, input, overwrite) {
   return json({ ok: true, slug, updated: Boolean(existing) });
 }
 
+/* ---------- immagini ---------- */
+function slugify(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+async function saveImage(env, input) {
+  const b64 = String(input.data ?? "").replace(/^data:[^,]*,/, "").replace(/\s/g, "");
+  if (!b64) return json({ error: "Immagine mancante." }, 400);
+  if (b64.length > MAX_IMG * 1.4) return json({ error: "L'immagine è troppo grande." }, 413);
+  let bytes;
+  try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return json({ error: "Immagine non valida." }, 400); }
+  if (bytes.length > MAX_IMG) return json({ error: "L'immagine è troppo grande." }, 413);
+  // accettiamo solo JPEG (il pannello converte tutto in JPEG: così si tolgono anche i dati nascosti delle foto, come la posizione)
+  if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) return json({ error: "Formato non valido: serve un'immagine JPEG." }, 400);
+  const file = `${slugify(input.name) || "immagine"}-${crypto.randomUUID().slice(0, 8)}.jpg`;
+  const res = await gh(env, `contents/${IMG_DIR}/${file}`, {
+    method: "PUT",
+    body: JSON.stringify({ message: `Nuova immagine: ${file}`, content: b64, branch: env.GITHUB_BRANCH || "main" }),
+  });
+  if (!res.ok) return json({ error: `Caricamento immagine non riuscito (GitHub ${res.status}).` }, 502);
+  return json({ ok: true, path: `/img/articoli/${file}` });
+}
+
 /* ---------- instradamento ---------- */
 export default {
   async fetch(request, env) {
@@ -147,6 +172,10 @@ export default {
     }
 
     try {
+      if (url.pathname === "/api/images") {
+        if (request.method !== "POST") return json({ error: "Metodo non consentito." }, 405);
+        return await saveImage(env, await request.json());
+      }
       const m = url.pathname.match(/^\/api\/articles(?:\/([^/]+))?$/);
       if (!m) return json({ error: "Non trovato." }, 404);
       const slug = m[1];
@@ -168,7 +197,7 @@ export default {
       }
       return json({ error: "Metodo non consentito." }, 405);
     } catch (e) {
-      return json({ error: e.message || "Errore." }, e.message && /^(Manca|Campo|Testo|Il testo)/.test(e.message) ? 400 : 500);
+      return json({ error: e.message || "Errore." }, e.message && /^(Manca|Campo|Testo|Il testo|L'immagine)/.test(e.message) ? 400 : 500);
     }
   },
 };
