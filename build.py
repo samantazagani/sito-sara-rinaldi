@@ -34,9 +34,41 @@ def todo(label):
     return f'<span class="todo">[{label}]</span>'
 
 def esc(s): return html.escape(s, quote=False)
+LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+|mailto:[^\s)]+|/[^\s)]*)\)")
 def inline(s):
+    """Testo → HTML: grassetto, corsivo, link. Tutto il resto viene mostrato come testo (niente HTML libero)."""
     s = esc(s)
-    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    links = []
+    def stash(m):
+        url = m.group(2).replace('"', "&quot;")
+        rel = ' rel="noopener"' if url.startswith("http") else ""
+        links.append(f'<a href="{url}"{rel}>{m.group(1)}</a>')
+        return f"\x00{len(links) - 1}\x00"
+    s = LINK_RE.sub(stash, s)
+    s = re.sub(r"\*\*\*(.+?)\*\*\*", r"<strong><em>\1</em></strong>", s)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"\*(?=\S)([^*\n]*?\S)\*", r"<em>\1</em>", s)
+    return re.sub(r"\x00(\d+)\x00", lambda m: links[int(m.group(1))], s)
+
+def image_size(web_path):
+    """Larghezza e altezza di un'immagine JPEG/PNG in static/ (per evitare salti di layout)."""
+    f = ROOT / "static" / web_path.lstrip("/")
+    try:
+        d = f.read_bytes()
+        if d[:8] == b"\x89PNG\r\n\x1a\n": return int.from_bytes(d[16:20], "big"), int.from_bytes(d[20:24], "big")
+        if d[:3] == b"\xff\xd8\xff":
+            i = 2
+            while i < len(d) - 9:
+                if d[i] != 0xFF: i += 1; continue
+                mk = d[i + 1]
+                if mk in (0xD8, 0x01) or 0xD0 <= mk <= 0xD7: i += 2; continue
+                ln = int.from_bytes(d[i + 2:i + 4], "big")
+                if 0xC0 <= mk <= 0xCF and mk not in (0xC4, 0xC8, 0xCC):
+                    return int.from_bytes(d[i + 7:i + 9], "big"), int.from_bytes(d[i + 5:i + 7], "big")
+                i += 2 + ln
+    except OSError:
+        pass
+    return None
 
 # ---------- grafica ----------
 def hero_art():
@@ -95,8 +127,13 @@ def parse_article(path):
     meta["html"] = md_to_html(body)
     return meta
 
+IMG_RE = re.compile(r"^!\[(.*?)\]\((/img/articoli/[A-Za-z0-9._-]+)\)$")
+OL_RE = re.compile(r"^\d+\.\s+")
+
 def md_to_html(md):
     out, lines, i = [], md.strip("\n").splitlines(), 0
+    def starts_block(l):
+        return l.startswith(("#", "- ", "> ", "::: ")) or OL_RE.match(l) or IMG_RE.match(l.strip())
     while i < len(lines):
         ln = lines[i]
         if not ln.strip(): i += 1; continue
@@ -108,14 +145,37 @@ def md_to_html(md):
             out.append(f'<div class="{cls}">{"".join(buf)}</div>'); i += 1; continue
         if ln.startswith("### "): out.append(f"<h3>{inline(ln[4:])}</h3>"); i += 1; continue
         if ln.startswith("## "): out.append(f"<h2>{inline(ln[3:])}</h2>"); i += 1; continue
+        m = IMG_RE.match(ln.strip())
+        if m:
+            cap, src = m.group(1).strip(), m.group(2)
+            size = image_size(src)
+            wh = f' width="{size[0]}" height="{size[1]}"' if size else ""
+            fc = f"<figcaption>{esc(cap)}</figcaption>" if cap else ""
+            out.append(f'<figure><img src="{src}" alt="{html.escape(cap, quote=True)}"{wh} loading="lazy" decoding="async">{fc}</figure>')
+            i += 1; continue
         if ln.startswith("- "):
             items = []
             while i < len(lines) and lines[i].startswith("- "):
                 items.append(f"<li>{inline(lines[i][2:])}</li>"); i += 1
             out.append(f'<ul>{"".join(items)}</ul>'); continue
+        if OL_RE.match(ln):
+            items = []
+            while i < len(lines) and OL_RE.match(lines[i]):
+                items.append(f"<li>{inline(OL_RE.sub('', lines[i], count=1))}</li>"); i += 1
+            out.append(f'<ol>{"".join(items)}</ol>'); continue
+        if ln.startswith(">"):
+            paras, cur = [], []
+            while i < len(lines) and lines[i].startswith(">"):
+                t = lines[i][1:].strip()
+                if t: cur.append(t)
+                elif cur: paras.append(" ".join(cur)); cur = []
+                i += 1
+            if cur: paras.append(" ".join(cur))
+            out.append("<blockquote>" + "".join(f"<p>{inline(x)}</p>" for x in paras) + "</blockquote>"); continue
         buf = []
-        while i < len(lines) and lines[i].strip() and not lines[i].startswith(("#", "- ", "::: ")):
+        while i < len(lines) and lines[i].strip() and not starts_block(lines[i]):
             buf.append(lines[i].strip()); i += 1
+        if not buf: buf.append(lines[i].strip()); i += 1
         out.append(f"<p>{inline(' '.join(buf))}</p>")
     return "\n".join(out)
 
@@ -244,7 +304,7 @@ def home():
     </dl>
   </section>
 
-  <section class="block" id="metodo">
+  <section class="block band band-white" id="metodo">
     <div class="head">
       <p class="label">Il metodo</p>
       <h2>Tre mosse per passare dall'intenzione all'azione.</h2>
@@ -274,6 +334,22 @@ def home():
     <p class="pull">{mini_arcs(3)}Il vero successo non è una vetta da raggiungere in solitudine, ma un percorso da fare insieme, proteggendo il tuo tempo, la tua serenità e la tua salute.<small>La mia filosofia: il valore del dono</small></p>
   </section>
 
+  <section class="block band band-soft" id="approccio">
+    <div class="story">
+      <div class="head">
+        <p class="label">Il mio approccio</p>
+        <h2>Due mondi solo all'apparenza distanti.</h2>
+      </div>
+      <div class="prose">
+        <p>Il mio approccio nasce dall'incontro tra due mondi solo all'apparenza distanti: <strong>la comprensione profonda della mente umana</strong> e <strong>le dinamiche concrete del business</strong>.</p>
+        <p>Il mio percorso inizia con la laurea in Psicologia, che mi ha fornito gli strumenti per ascoltare, comprendere e decodificare i comportamenti, le emozioni e le leve motivazionali delle persone. A questa base ho affiancato una formazione in Economia e Management, scegliendo di mettermi subito alla prova in contesti strutturati e ad alta complessità.</p>
+        <p>Per anni ho lavorato al fianco di grandi aziende multinazionali, seguendo progetti strategici per realtà di primo piano come Toyota, BMW, CRIF e Unipol. Questa esperienza sul campo mi ha insegnato cosa significano davvero pressione, obiettivi sfidanti, gestione del cambiamento e leadership, permettendomi di osservare da vicino le esigenze delle persone all'interno delle organizzazioni.</p>
+        <p>Sentendo il desiderio di unire queste due anime in un metodo ancora più mirato ed efficace per lo sviluppo del potenziale individuale e professionale, ho conseguito un Master Universitario in Mental Coaching presso la University of Coaching.</p>
+        <p>Oggi metto questa sinergia al servizio di chi desidera raggiungere i propri obiettivi con maggiore chiarezza, consapevolezza e determinazione: unisco il rigore e la visione strategica maturati nel mondo aziendale alla sensibilità e all'ascolto della formazione psicologica.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="block" id="percorso">
     <div class="head">
       <p class="label">L'alleanza strategica</p>
@@ -291,7 +367,7 @@ def home():
     <p class="center"><a class="btn" href="#contatti">{CTA_LABEL}</a></p>
   </section>
 
-  <section class="block" id="perchi">
+  <section class="block band band-dark" id="perchi">
     <div class="head">
       <p class="label">A chi è rivolto</p>
       <h2>Per chi vuole evolvere senza perdere la serenità.</h2>

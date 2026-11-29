@@ -52,6 +52,15 @@ Il testo scritto nel pannello non può inserire codice nelle pagine: il sito con
 1. Apri `sararinaldimentalcoach.com/admin` e inserisci la password.
 2. Premi **Nuovo articolo**.
 3. Scrivi il **titolo**, una **descrizione breve** (la vedono i lettori e Google), una **categoria**.
-4. Scrivi il testo. Per un titolo di sezione clicca sulla riga e premi **Titolo**; per il grassetto seleziona le parole e premi **Grassetto**; per un elenco seleziona le righe e premi **Elenco**. Per andare a capo lascia una riga vuota.
-5. Premi **Anteprima** per vedere com'è, poi **Pubblica**. Il sito si aggiorna in 1–2 minuti.
-6. Per correggere un articolo: nell'elenco premi **Modifica**, cambia e premi di nuovo **Pubblica**.
+4. Scrivi il testo. Per andare a capo lascia una riga vuota.
+5. Per formattare, **seleziona le parole** (o clicca sulla riga) e premi un pulsante sopra il testo. Premilo di nuovo per togliere la formattazione:
+   - **Titolo** e **Sottotitolo**: titoli di sezione
+   - **Grassetto** e **Corsivo** (funzionano anche con Ctrl/Cmd + B e Ctrl/Cmd + I)
+   - **Elenco puntato** e **Elenco numerato**: selezionando più righe, ognuna diventa una voce
+   - **Citazione**: una frase evidenziata
+   - **Link**: seleziona le parole, premi Link e incolla l'indirizzo
+   - **Immagine**: scegli una foto dal telefono o dal computer, scrivi (se vuoi) una didascalia e premi «Inserisci immagine». La foto viene ridotta in automatico e compare nel punto in cui ti trovi. Per spostarla, taglia e incolla la riga che inizia con `![`.
+6. Premi **Anteprima** per vedere com'è (si aggiorna mentre scrivi), poi **Pubblica**. Le immagini si caricano in quel momento. Il sito si aggiorna in 1–2 minuti.
+7. Per correggere un articolo: nell'elenco premi **Modifica**, cambia e premi di nuovo **Pubblica**.
+
+Note tecniche: le immagini vengono salvate in `static/img/articoli/` (ridotte a 1600 px al massimo, in JPEG, senza i dati nascosti della foto come la posizione). Il token GitHub con «Contents: Read and write» basta anche per le immagini.
